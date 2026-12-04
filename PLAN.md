@@ -1,0 +1,156 @@
+# floret — a modular, object-capability wallet
+
+Status: DRAFT v1 (2026-11-02) — FOR REVIEW.
+
+floret is a modular wallet built on **object-capability modules** running in
+SES `Compartment`s. The core is deliberately tiny — BIP39/BIP32 key
+derivation, a permission-exposing API surface, and noble cryptography —
+so that **any** blockchain or interface is a module, loadable and
+replaceable, with the whole wallet reimplementable from hydra-compartment
+specs.
+
+## Principles
+
+1. **Tiny core, everything is a module.** The core knows BIP39/BIP32 and
+   how to expose an API under a permission. Ethereum, Bitcoin, Solana,
+   Monero, transactions, UserOps, Safe interactions — all modules.
+2. **Object capabilities, not ambient authority.** A module gets exactly
+   the capabilities the user grants (a derived subkey, a UI handle, a
+   network handle) — nothing else. SES `Compartment` is the isolation
+   boundary; there is no shared mutable global between modules.
+3. **Reimplementable.** The module APIs are specified as hydra
+   compartments (SPEC docs), so the user (or anyone) can reimplement the
+   wallet and modules and swap them in interchangeably.
+
+## Architecture
+
+```
+┌─────────────────────────────────────────────────────────┐
+│ floret-core                                             │
+│  • keybox: BIP39 mnemonic → BIP32 subkeys (noble)       │
+│  • hostkey: authenticated-encrypted mnemonic+module     │
+│    store (user password; exportable)                    │
+│  • loader: SES Compartment per module; capability       │
+│    injection; permission registry                       │
+│  • ui: modular UI interface (DOM / vDOM), QR emit+scan  │
+├─────────────────────────────────────────────────────────┤
+│ modules (SES Compartment, capability-granted)           │
+│  chain modules: ethereum, bitcoin, solana, monero, ...  │
+│  interface modules: transactions, userops, safe, ...    │
+│  host modules: eip-1193, eip-6963, wallitify,           │
+│    injected-solana, ...                                 │
+└─────────────────────────────────────────────────────────┘
+```
+
+### floret-core
+
+- **keybox** — the core interface **"get a BIP39 subkey"**.
+  `derive(path: string) → SubkeyHandle`, over noble's
+  `@scure/bip39` + `@scure/bip32`. A `SubkeyHandle` is an object
+  capability: it can sign/derive further but never exposes the mnemonic.
+  Chain modules receive a subkey at their path (e.g. `m/44'/60'/0'/0` for
+  Ethereum, `m/44'/0'/...` Bitcoin, `m/44'/501'/...` Solana,
+  `m/44'/128'/...` Monero) — the module never sees the root.
+- **hostkey** — the host-key manager. Mnemonics + loaded modules are
+  stored encrypted under an **authenticated password** (user supplies the
+  password; a PAKE or an encrypt-then-MAC scheme so the host page —
+  even on a shared origin — cannot silently exfiltrate or tamper). The
+  store is **exportable** (the user can take their data out). Protects
+  against mischief when floret is hosted on the same origin as other
+  sites.
+- **loader** — instantiates each module in a SES `Compartment`, injects
+  only its granted capabilities, and registers the **"expose this API
+  under a permission"** interface: a module declares the API it offers;
+  the core gates it behind a user permission (granted once, revocable).
+- **ui** — a modular UI interface (a DOM surface and a virtual DOM for
+  the extension), exposable to modules as a capability, with **QR code
+  emission and scanning** and a registry of **arbitrarily nestable QR
+  scheme handlers**.
+
+### Modules
+
+- **Chain modules** — one per blockchain. Each takes a BIP32 subkey and
+  implements the chain's transaction/address semantics. Because the core
+  is BIP39/BIP32, ANY chain is a module (no chain-specific code in the
+  core).
+- **Interface modules** — transaction building, ERC-4337 `UserOp`s, Safe
+  (multisig) interactions, etc. These compose a chain module's key with
+  the interface's protocol logic.
+- **Host modules** — run in the host, not a Compartment: EIP-1193
+  provider, EIP-6963 wallet announcement, wallitify bridge, injected
+  Solana provider. These let floret act as a wallet to dApps.
+
+### The UI
+
+A modular interface: a DOM surface (the single-file web UI) and a
+**virtual DOM** (the extension, so the popup and the service worker share
+one actual UI). Modules may render into it via a granted capability. QR
+emission and scanning support arbitrary nested schemes (a handler
+registry: a QR payload routes through registered scheme handlers, which
+may themselves defer to nested handlers).
+
+### The chrome/firefox extension
+
+- Hosts the wallet in the **service worker**; a **JS interpreter
+  polyfills `eval`/`new Function`** (MV3 CSP bans dynamic eval, which SES
+  needs — the interpreter is the SES-compatible evaluator).
+- The **virtual DOM** lets the popup interact with the service worker
+  while sharing the actual UI across both.
+- MV3, Chromium **and** Firefox (via @gkgo/ext-build's manifest
+  firefoxify). Because arbitrary modules can be loaded, standard store
+  publishing is not viable — **sideloading** is the distribution.
+
+## Hydra-compartment specs (the interchangeability guarantee)
+
+The module APIs are specified as **hydra compartments** (self-contained
+SPEC docs sufficient to reimplement without reading this repo's source):
+
+- `SPEC-keybox.md` — the subkey interface.
+- `SPEC-hostkey.md` — the store format + the password authentication.
+- `SPEC-loader.md` — the module manifest, capability injection, and the
+  permission-exposed API.
+- `SPEC-ui.md` — the UI surface + QR scheme handler registry.
+- `SPEC-module-ethereum.md` (and per-chain/interface modules as built) —
+  each module's API.
+
+The wallet and every module are interchangeable with the user's own
+reimplementation built from these specs.
+
+## Milestones
+
+- [ ] **F-1** floret-core: keybox (BIP39/BIP32 subkey via noble), the
+  SES-Compartment loader with capability injection + permission registry.
+- [ ] **F-2** hostkey: the authenticated-encrypted mnemonic+module store
+  (password, export), with a same-origin tamper test.
+- [ ] **F-3** the Ethereum chain module + a transactions interface module
+  + the EIP-1193/EIP-6963 host modules (the first usable slice).
+- [ ] **F-4** the modular UI (DOM + vDOM) + QR emit/scan + the nested
+  scheme handler registry.
+- [ ] **F-5** the extension (service-worker host, eval interpreter, vDOM
+  popup, MV3, chromium+firefox, sideload zips via @gkgo/ext-build).
+- [ ] **F-6** the hydra-compartment SPEC docs (keybox, hostkey, loader,
+  ui, + the built modules).
+
+## Open questions
+
+1. SES evaluator: a full SES `lockdown` needs `eval`/`new Function`;
+   the extension interpreter (F-5) polyfills it. For the single-file web
+   UI, native eval is available — so SES lockdown runs natively there and
+   the interpreter is extension-only. Confirm that's acceptable (vs
+   forcing the interpreter everywhere for uniformity).
+2. Password authentication: PAKE (e.g. a small OPAQUE) vs
+   encrypt-then-MAC with a strong KDF. Lean: encrypt-then-MAC (Argon2id →
+   XChaCha20-Poly1305) — simpler, no server round-trip, and the
+   "authenticated" property is the MAC, which detects tamper.
+3. Bitcoin/Monero derivation curves: BIP32 is secp256k1; Monero uses
+   ed25519 (SLIP-0010, not BIP32). The core interface is BIP39/BIP32 per
+   the ask — note Monero needs a SLIP-0010 derivation path (a core
+   extension or a Monero-module-internal derivation). Flagged.
+
+## Coordination
+
+- wallitify: the wallitify host module bridges floret to wallitify's
+  approval/flow machinery.
+- @gkgo/ext-build (utils/extbuild): the chromium+firefox packaging.
+- The user's own reimplementation is built from the SPEC docs (F-6) —
+  interchangeability is a first-class requirement.
