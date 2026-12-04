@@ -1,6 +1,6 @@
 # floret — a modular, object-capability wallet
 
-Status: DRAFT v1 (2026-11-02) — FOR REVIEW.
+Status: DRAFT v2 (2026-11-02) — txtx layer + ERC-8009 wrapper added; open questions resolved.
 
 floret is a modular wallet built on **object-capability modules** running in
 SES `Compartment`s. The core is deliberately tiny — BIP39/BIP32 key
@@ -44,6 +44,13 @@ specs.
 
 ### floret-core
 
+- **txtx** — the **transaction-to-transaction** layer: a raw chain
+  transaction is rewritten into another transaction form — an ERC-4337
+  `UserOp`, a Safe (multisig) call, or a wrapper that reroutes it through
+  a service — before submission. A txtx rewrite is itself a module (or a
+  composed pipeline of modules), so a transaction can be wrapped through
+  arbitrary systems (with Safe integration where applicable). The first
+  wrapper module reroutes through **ERC-8009** (https://erc8009.xyz).
 - **keybox** — the core interface **"get a BIP39 subkey"**.
   `derive(path: string) → SubkeyHandle`, over noble's
   `@scure/bip39` + `@scure/bip32`. A `SubkeyHandle` is an object
@@ -75,7 +82,10 @@ specs.
   core).
 - **Interface modules** — transaction building, ERC-4337 `UserOp`s, Safe
   (multisig) interactions, etc. These compose a chain module's key with
-  the interface's protocol logic.
+  the interface's protocol logic. Each interface module is a txtx target:
+  the txtx layer rewrites a raw transaction INTO a UserOp or a Safe call
+  via these modules, and wrapper modules (e.g. the ERC-8009 rerouter) can
+  further transform a transaction — including composing with Safe.
 - **Host modules** — run in the host, not a Compartment: EIP-1193
   provider, EIP-6963 wallet announcement, wallitify bridge, injected
   Solana provider. These let floret act as a wallet to dApps.
@@ -105,10 +115,12 @@ may themselves defer to nested handlers).
 The module APIs are specified as **hydra compartments** (self-contained
 SPEC docs sufficient to reimplement without reading this repo's source):
 
-- `SPEC-keybox.md` — the subkey interface.
+- `SPEC-keybox.md` — the subkey interface (BIP32 + SLIP-0010).
 - `SPEC-hostkey.md` — the store format + the password authentication.
 - `SPEC-loader.md` — the module manifest, capability injection, and the
   permission-exposed API.
+- `SPEC-txtx.md` — the transaction-to-transaction rewrite interface
+  (raw tx → UserOp / Safe call / wrapper).
 - `SPEC-ui.md` — the UI surface + QR scheme handler registry.
 - `SPEC-module-ethereum.md` (and per-chain/interface modules as built) —
   each module's API.
@@ -124,6 +136,8 @@ reimplementation built from these specs.
   (password, export), with a same-origin tamper test.
 - [ ] **F-3** the Ethereum chain module + a transactions interface module
   + the EIP-1193/EIP-6963 host modules (the first usable slice).
+- [ ] **F-3a** the txtx layer + the first rewrite modules: UserOp, Safe
+  call, and the **ERC-8009 rerouting wrapper** (incl. Safe composition).
 - [ ] **F-4** the modular UI (DOM + vDOM) + QR emit/scan + the nested
   scheme handler registry.
 - [ ] **F-5** the extension (service-worker host, eval interpreter, vDOM
@@ -131,21 +145,17 @@ reimplementation built from these specs.
 - [ ] **F-6** the hydra-compartment SPEC docs (keybox, hostkey, loader,
   ui, + the built modules).
 
-## Open questions
+## Open questions — RESOLVED
 
-1. SES evaluator: a full SES `lockdown` needs `eval`/`new Function`;
-   the extension interpreter (F-5) polyfills it. For the single-file web
-   UI, native eval is available — so SES lockdown runs natively there and
-   the interpreter is extension-only. Confirm that's acceptable (vs
-   forcing the interpreter everywhere for uniformity).
-2. Password authentication: PAKE (e.g. a small OPAQUE) vs
-   encrypt-then-MAC with a strong KDF. Lean: encrypt-then-MAC (Argon2id →
-   XChaCha20-Poly1305) — simpler, no server round-trip, and the
-   "authenticated" property is the MAC, which detects tamper.
-3. Bitcoin/Monero derivation curves: BIP32 is secp256k1; Monero uses
-   ed25519 (SLIP-0010, not BIP32). The core interface is BIP39/BIP32 per
-   the ask — note Monero needs a SLIP-0010 derivation path (a core
-   extension or a Monero-module-internal derivation). Flagged.
+1. SES evaluator — CONFIRMED: native SES lockdown for the single-file web
+   UI; the eval interpreter is extension-only (MV3 CSP).
+2. Password authentication — RESOLVED: **encrypt-then-MAC** (Argon2id →
+   XChaCha20-Poly1305). Chosen because it must work **offline** — the
+   store is a self-contained encrypted blob (like a pre-signed
+   transaction), decryptable and verifiable with no network/server.
+3. Derivation — RESOLVED: the core supports **BIP32 (secp256k1) AND
+   SLIP-0010 (ed25519)**, so Monero (ed25519) is a first-class chain
+   module; the BIP39 seed feeds both derivations.
 
 ## Coordination
 
