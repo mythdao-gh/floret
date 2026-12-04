@@ -19,5 +19,9 @@
     "ethers": "^6.17.0",
     "jsqr": "^1.4.0",
     "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@gkgo/ext-build": "file:../eth/utils/extbuild",
+    "rolldown": "^1.4.0"
   }
 }

@@ -9,3 +9,4 @@ export { eip1193Module } from "./modules/eip1193.js";
 export { eip6963Module } from "./modules/eip6963.js";
 export { emitQrMatrix, emitQrAscii, scanQr, scanAndRoute } from "./ui/qr.js";
 export { render, serialize, deserialize } from "./ui/vdom.js";
+export { createInterpreter } from "./loader/interpreter.js";
