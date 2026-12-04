@@ -1,6 +1,6 @@
 # floret — a modular, object-capability wallet
 
-Status: DRAFT v2 (2026-11-02) — txtx layer + ERC-8009 wrapper added; open questions resolved.
+Status: IMPLEMENTING (2026-11-02; v2 approved) — F-1/F-2/F-3/F-3a/F-6 done; F-4 (QR emit/scan + UI surface) and F-5 (extension) pending.
 
 floret is a modular wallet built on **object-capability modules** running in
 SES `Compartment`s. The core is deliberately tiny — BIP39/BIP32 key
@@ -130,20 +130,20 @@ reimplementation built from these specs.
 
 ## Milestones
 
-- [ ] **F-1** floret-core: keybox (BIP39/BIP32 subkey via noble), the
+- [x] **F-1** floret-core: keybox (BIP39/BIP32 subkey via noble), the
   SES-Compartment loader with capability injection + permission registry.
-- [ ] **F-2** hostkey: the authenticated-encrypted mnemonic+module store
+- [x] **F-2** hostkey: the authenticated-encrypted mnemonic+module store
   (password, export), with a same-origin tamper test.
-- [ ] **F-3** the Ethereum chain module + a transactions interface module
+- [x] **F-3** the Ethereum chain module + a transactions interface module
   + the EIP-1193/EIP-6963 host modules (the first usable slice).
-- [ ] **F-3a** the txtx layer + the first rewrite modules: UserOp, Safe
+- [x] **F-3a** the txtx layer + the first rewrite modules: UserOp, Safe
   call, and the **ERC-8009 rerouting wrapper** (incl. Safe composition).
 - [ ] **F-4** the modular UI (DOM + vDOM) + QR emit/scan + the nested
   scheme handler registry.
 - [ ] **F-5** the extension (service-worker host, eval interpreter, vDOM
   popup, MV3, chromium+firefox, sideload zips via @gkgo/ext-build).
-- [ ] **F-6** the hydra-compartment SPEC docs (keybox, hostkey, loader,
-  ui, + the built modules).
+- [x] **F-6** the hydra-compartment SPEC docs (keybox, hostkey, loader,
+  txtx, ui, + SPEC-module-ethereum for the built Ethereum slice).
 
 ## Open questions — RESOLVED
 
