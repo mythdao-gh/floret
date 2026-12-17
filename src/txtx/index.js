@@ -2,6 +2,9 @@
 // rewritten into another form (an ERC-4337 UserOp, a Safe call, or a wrapper
 // rerouting through a service) before submission. A rewrite is a module; the
 // layer composes a pipeline of rewrites.
+import { rewriteDelegated } from "./delegation.js";
+export { delegatedCall, rewriteDelegated, submitDelegated } from "./delegation.js";
+
 export class TxTx {
   constructor() { this.rewriters = []; }
   /** Register a rewrite module: (tx, ctx) → tx' (a new tx shape) or null to pass. */
@@ -10,6 +13,8 @@ export class TxTx {
   rewrite(tx, ctx = {}) {
     return this.rewriters.reduce((t, fn) => fn(t, ctx) ?? t, tx);
   }
+  /** Delegation never enters the ordinary owner-signing pipeline. */
+  rewriteDelegated(grant, calls, route) { return rewriteDelegated(grant, calls, route); }
 }
 
 /** Rewrite a raw Ethereum tx into an ERC-4337 UserOp-shaped object. */
