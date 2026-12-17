@@ -1,11 +1,20 @@
 // EIP-1193 host module — expose a chain module (+ optional txtx pipeline) as
 // a standard Ethereum provider { request({method, params}) }. Runs in the
 // host (not a Compartment).
-export function eip1193Module({ chain, chainId, txtx }) {
+const executionPermissionMethods = new Set([
+  "wallet_getSupportedExecutionPermissions", "wallet_requestExecutionPermissions",
+  "wallet_getGrantedExecutionPermissions", "wallet_revokeExecutionPermission",
+]);
+export const isExecutionPermissionMethod = (method) => executionPermissionMethods.has(method);
+
+export function eip1193Module({ chain, chainId, txtx, executionPermissions }) {
   const hexChainId = `0x${chainId.toString(16)}`;
   return {
     async request({ method, params }) {
+      if (isExecutionPermissionMethod(method) && executionPermissions) return executionPermissions({ method, params });
       switch (method) {
+        case "wallet_getSupportedExecutionPermissions": return {};
+        case "wallet_getGrantedExecutionPermissions": return [];
         case "eth_accounts":
         case "eth_requestAccounts":
           return [chain.address];
