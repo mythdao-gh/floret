@@ -8,7 +8,8 @@
     ".": "./src/index.js"
   },
   "scripts": {
-    "test": "node --test tests/"
+    "test": "node --test tests/",
+    "build:extension": "node scripts/build-extension.mjs"
   },
   "dependencies": {
     "@noble/ciphers": "^1.2.1",

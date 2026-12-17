@@ -1,8 +1,13 @@
-// The popup: renders the service worker's serialized vnode UI (the vDOM is
-// shared across SW and popup — one actual UI).
-import { render, deserialize } from "../../src/index.js";
+// Shared presentation shim: standalone and website-linked hosts call the
+// same mountWalletUi() implementation with different RPC transports.
+import { linkClient } from "../../src/link/index.js";
+import { mountWalletUi } from "../../src/runtime/frontend.js";
 
-chrome.runtime.sendMessage({ type: "ui" }).then((res) => {
-  const root = document.getElementById("root");
-  root.replaceChildren(render(deserialize(res.ui)));
-});
+const port = chrome.runtime.connect({ name: "floret-popup" });
+const client = linkClient(port);
+const root = document.getElementById("root");
+try {
+  await mountWalletUi(root, (request) => client.request(request));
+} catch (error) {
+  root.textContent = `floret host unavailable: ${error.message}`;
+}
