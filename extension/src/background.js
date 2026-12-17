@@ -1,44 +1,30 @@
-// The wallet host: runs in the MV3 service worker. Owns the Loader, the
-// hostkey store, and the EIP-1193 provider; serves the popup over the
-// runtime message bus with serialized vnodes. SES eval is polyfilled by the
-// interpreter (MV3 CSP forbids native eval/new Function).
-import { Loader, Keybox, sealStore, openStore, ethereumModule, transactionsModule, eip1193Module, eip6963Module, TxTx, vnode, serialize } from "../../src/index.js";
+// Standalone wallet host. It uses the same RPC handler as the website SW;
+// only the transport adapter differs.
+import { createWalletHost } from "../../src/runtime/wallet-host.js";
+import { servePort } from "../../src/link/index.js";
 
-const loader = new Loader();
-let wallet = null;   // { chain, provider } — unlocked after the user enters the password
-
-function unlock(store, password) {
-  const obj = openStore(store, password);
-  const keybox = new Keybox(obj.mnemonic);
-  const chain = loader.load("ethereum", ethereumModule, { subkey: keybox.derive("m/44'/60'/0'/0/0") });
-  const txs = loader.load("transactions", transactionsModule, { chain, txtx: new TxTx() });
-  const provider = eip1193Module({ chain, chainId: 1 });
-  loader.exposeApi("eip1193", "ethereum", true);
-  wallet = { chain, txs, provider };
-  return { address: chain.address };
-}
-
-function uiVnodes() {
-  return vnode("div", { class: "floret" },
-    vnode("h1", {}, "floret"),
-    vnode("p", { class: "address" }, wallet ? wallet.chain.address : "locked"));
-}
-
-chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
-  (async () => {
-    try {
-      switch (msg.type) {
-        case "unlock": reply({ ok: true, ...unlock(msg.store, msg.password) }); break;
-        case "seal": reply({ ok: true, store: Array.from(sealStore({ mnemonic: msg.mnemonic, modules: ["ethereum"] }, msg.password)) }); break;
-        case "ui": reply({ ok: true, ui: serialize(uiVnodes()) }); break;
-        case "provider": {
-          if (!wallet) throw new Error("locked");
-          reply({ ok: true, result: await wallet.provider.request(msg.request) });
-          break;
-        }
-        default: reply({ ok: false, error: "unknown message" });
-      }
-    } catch (e) { reply({ ok: false, error: String(e.message ?? e) }); }
-  })();
-  return true;   // async reply
+const storage = {
+  async load() {
+    const data = await chrome.storage.local.get("floret.encryptedStore");
+    return data["floret.encryptedStore"] ?? null;
+  },
+  async save(store) {
+    await chrome.storage.local.set({ "floret.encryptedStore": store });
+  },
+};
+const host = createWalletHost({ storage });
+const isPopup = (sender) => sender?.id === chrome.runtime.id && sender.url === chrome.runtime.getURL("popup.html");
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  const origin = /^(https?:\/\/)/.test(sender.origin ?? "") ? sender.origin : undefined;
+  if (!isPopup(sender) && (!origin || msg?.type !== "provider")) {
+    reply({ ok: false, error: "operation is restricted to the wallet UI", code: 4100 });
+    return false;
+  }
+  host(msg, { origin }).then((result) => reply({ ok: true, ...result }))
+    .catch((error) => reply({ ok: false, error: String(error?.message ?? error), code: error?.code }));
+  return true;
+});
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "floret-popup" || !isPopup(port.sender)) return;
+  servePort(port, host);
 });

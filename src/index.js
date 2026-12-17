@@ -10,3 +10,6 @@ export { eip6963Module } from "./modules/eip6963.js";
 export { emitQrMatrix, emitQrAscii, scanQr, scanAndRoute } from "./ui/qr.js";
 export { render, serialize, deserialize } from "./ui/vdom.js";
 export { createInterpreter } from "./loader/interpreter.js";
+export { LINK_VERSION, servePort, linkClient, providerFromLink, connectServiceWorker } from "./link/index.js";
+export { installEip6963Provider, connectContentBridge } from "./link/provider.js";
+export { createWalletHost } from "./runtime/wallet-host.js";

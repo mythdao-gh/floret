@@ -2,7 +2,7 @@
 // EIP-6963 (proxied to the service worker).
 const provider = {
   request: (req) => chrome.runtime.sendMessage({ type: "provider", request: req }).then((r) => {
-    if (!r.ok) throw Object.assign(new Error(r.error), { code: 4001 });
+    if (!r.ok) throw Object.assign(new Error(r.error), r.code == null ? {} : { code: r.code });
     return r.result;
   }),
   on() {}, removeListener() {},

@@ -1,6 +1,6 @@
 # floret — a modular, object-capability wallet
 
-Status: IMPLEMENTED v2 (2026-11-02) — F-1..F-6 all done. Sideload zips at extension/out/floret-0.0.1-{chromium,firefox}.zip.
+Status: IMPLEMENTED v3 (2026-12-12) — F-1..F-6 plus L-1..L-4 link system done. Standalone + linked Chromium/Firefox artifacts are under extension/out/.
 
 floret is a modular wallet built on **object-capability modules** running in
 SES `Compartment`s. The core is deliberately tiny — BIP39/BIP32 key
@@ -144,6 +144,13 @@ reimplementation built from these specs.
   popup, MV3, chromium+firefox, sideload zips via @gkgo/ext-build).
 - [x] **F-6** the hydra-compartment SPEC docs (keybox, hostkey, loader,
   txtx, ui, + SPEC-module-ethereum for the built Ethereum slice).
+
+## Link system (implemented)
+
+- [x] **L-1** transport-neutral versioned MessagePort request/response client and server.
+- [x] **L-2** shared wallet host RPC used by standalone extension SW and website SW.
+- [x] **L-3** linked extension package with no wallet service worker, click-to-connect `activeTab` bridge, plus website-owned SW and IndexedDB storage of encrypted hostkey blobs only.
+- [x] **L-4** Shared frontend shim (same popup/site UI, password unlock/import), EIP-6963 linked provider shim, SPEC-link.md, concurrent/error transport tests, dual-variant Chromium/Firefox builds and publishable zip artifacts.
 
 ## Open questions — RESOLVED
 
