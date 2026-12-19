@@ -22,7 +22,7 @@
     "qrcode": "^1.5.4"
   },
   "devDependencies": {
-    "@mythdao/ext-build": "github:mythdao-gh/eth-utils#357c22183fdf53f1f52d39427d89539666e652eb&path:/extbuild",
+    "@mythdao/ext-build": "github:mythdao-gh/eth-utils#80df8a2addb3e6a6b78f31fd5e27003dc81c7a22&path:/extbuild",
     "rolldown": "^1.4.0"
   }
 }
