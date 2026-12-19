@@ -106,7 +106,7 @@ may themselves defer to nested handlers).
   needs — the interpreter is the SES-compatible evaluator).
 - The **virtual DOM** lets the popup interact with the service worker
   while sharing the actual UI across both.
-- MV3, Chromium **and** Firefox (via @gkgo/ext-build's manifest
+- MV3, Chromium **and** Firefox (via @mythdao/ext-build's manifest
   firefoxify). Because arbitrary modules can be loaded, standard store
   publishing is not viable — **sideloading** is the distribution.
 
@@ -141,7 +141,7 @@ reimplementation built from these specs.
 - [x] **F-4** the modular UI (DOM + vDOM) + QR emit/scan + the nested
   scheme handler registry.
 - [x] **F-5** the extension (service-worker host, eval interpreter, vDOM
-  popup, MV3, chromium+firefox, sideload zips via @gkgo/ext-build).
+  popup, MV3, chromium+firefox, sideload zips via @mythdao/ext-build).
 - [x] **F-6** the hydra-compartment SPEC docs (keybox, hostkey, loader,
   txtx, ui, + SPEC-module-ethereum for the built Ethereum slice).
 
@@ -168,6 +168,6 @@ reimplementation built from these specs.
 
 - wallitify: the wallitify host module bridges floret to wallitify's
   approval/flow machinery.
-- @gkgo/ext-build (utils/extbuild): the chromium+firefox packaging.
+- @mythdao/ext-build (utils/extbuild): the chromium+firefox packaging.
 - The user's own reimplementation is built from the SPEC docs (F-6) —
   interchangeability is a first-class requirement.

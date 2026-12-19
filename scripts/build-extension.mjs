@@ -5,7 +5,7 @@ import { rolldown } from "rolldown";
 import { mkdirSync, cpSync, writeFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { manifests } from "../extension/src/manifest.js";
-import { materialize, packageTargets } from "@gkgo/ext-build";
+import { materialize, packageTargets } from "@mythdao/ext-build";
 
 const EXT = new URL("../extension", import.meta.url).pathname;
 const SITE = new URL("../link-site", import.meta.url).pathname;
