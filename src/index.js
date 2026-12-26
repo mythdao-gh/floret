@@ -5,7 +5,7 @@ export { TxTx, toUserOp, toSafeCall, viaErc8009, delegatedCall, rewriteDelegated
 export { Ui, vnode } from "./ui/index.js";
 export { ethereumModule, ETH_PATH } from "./modules/ethereum.js";
 export { transactionsModule } from "./modules/transactions.js";
-export { eip1193Module } from "./modules/eip1193.js";
+export { eip1193Module, isGatedMethod } from "./modules/eip1193.js";
 export { eip6963Module } from "./modules/eip6963.js";
 export { emitQrMatrix, emitQrAscii, scanQr, scanAndRoute } from "./ui/qr.js";
 export { render, serialize, deserialize } from "./ui/vdom.js";
@@ -13,3 +13,5 @@ export { createInterpreter } from "./loader/interpreter.js";
 export { LINK_VERSION, servePort, linkClient, providerFromLink, connectServiceWorker } from "./link/index.js";
 export { installEip6963Provider, connectContentBridge } from "./link/provider.js";
 export { createWalletHost } from "./runtime/wallet-host.js";
+export { createUserActivationGate, isUserRejection, UserRejected, ACTIVATION_REQUIRED } from "./runtime/user-activation.js";
+export { activationWitness, currentTurn } from "./link/activation.js";
