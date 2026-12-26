@@ -16,7 +16,10 @@ const host = createWalletHost({ storage });
 const isPopup = (sender) => sender?.id === chrome.runtime.id && sender.url === chrome.runtime.getURL("popup.html");
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const origin = /^(https?:\/\/)/.test(sender.origin ?? "") ? sender.origin : undefined;
-  if (!isPopup(sender) && (!origin || msg?.type !== "provider")) {
+  // A dApp origin may use provider requests and the ERC-7710 redemption path
+  // (whose grant is verified by the host, PLAN §2). Everything else is UI-only.
+  const fromOrigin = msg?.type === "provider" || msg?.type === "redeemDelegation";
+  if (!isPopup(sender) && (!origin || !fromOrigin)) {
     reply({ ok: false, error: "operation is restricted to the wallet UI", code: 4100 });
     return false;
   }

@@ -63,9 +63,41 @@ payloads, passwords, or key material.
   `status`; when locked it offers password unlock for an existing saved blob
   and import via a recovery phrase (seal then unlock). The phrase field is
   cleared immediately after successful import.
-- `{"type":"provider","request":{"method":string,"params":[]}}` ->
-  `{result:any}`; errors preserve an optional numeric `code` such as EIP-1193
-  4001/4200.
+- `{"type":"provider","request":{"method":string,"params":[]},"activation"?:true,"turn"?:number}`
+  -> `{result:any}`; errors preserve an optional numeric `code` such as EIP-1193
+  4001/4100/4200.
+
+### User-activation gate (signing and sending)
+
+The wallet stays permissionless — no allowlist, no per-site prompt — and inherits
+the browser's consent signal instead (PLAN-user-activation-gating.md).
+
+- Gated methods: `eth_sendTransaction`, `eth_signTransaction`, `eth_sign`,
+  `personal_sign`, `eth_signTypedData`, `eth_signTypedData_v3`,
+  `eth_signTypedData_v4`, `wallet_sendCalls`,
+  `wallet_requestExecutionPermissions`, `wallet_revokeExecutionPermission`.
+  Reads and the trusted wallet-UI channel are never gated.
+- `activation` and `turn` are stamped by the **page edge** (the content script
+  or the website client), after the dApp hands the request over. They are never
+  read from the dApp's request object; a dApp that supplies either is ignored.
+  `activation` is true only when `navigator.userActivation.isActive === true`;
+  `turn` is a counter bumped once the page microtask drains.
+- The host keeps one **signature chain** per (origin, turn):
+  1. the first gated request needs `activation:true`;
+  2. each later gated request needs the previous one to have **succeeded**;
+  3. a **user rejection** blocks the rest of the turn (`blocked` outranks a live
+     activation — a still-active window cannot revive a chain the user ended);
+  4. a **non-user failure** (RPC error, reverted tx) allows only an identical
+     retry (same method and params) in the same turn, never a pivot;
+  5. the chain ends at the microtask boundary; the next turn needs activation
+     again.
+- Refusals use code **4100** (`unauthorized`), not 4001: nothing was rejected by
+  the user, the request had no consent behind it. `activation:false` and a
+  missing witness both refuse.
+- **ERC-7710 is the one zero-click path.** `{"type":"redeemDelegation",...}`
+  is ungated only when a host-verified, on-chain-enforced grant backs it; with
+  no such grant it is refused (4100) and never falls back to an ordinary send.
+  Ungated redemptions neither open nor extend the chain.
 
 Only `provider.request` is exposed to dApps. `seal`, `unlock`, `unlockSaved`,
 `status`, and `ui` are frontend-control operations, never forwarded from an

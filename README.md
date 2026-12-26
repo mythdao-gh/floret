@@ -16,5 +16,8 @@ the client).
   these alone; they're interchangeable with this implementation).
 - `src/` — keybox, hostkey, loader, txtx, ui, modules, and transport-neutral link runtime.
 - `link-site/` — website service-worker host, IndexedDB encrypted-store adapter, and page client.
-- `spec/SPEC-link.md` — v1 MessageChannel/RPC and linked-build contract.
+- `spec/SPEC-link.md` — v1 MessageChannel/RPC and linked-build contract
+  (including the user-activation gate for signing and sending).
+- `PLAN-user-activation-gating.md` — the user-activation gate design and
+  decisions (chained signatures per activation; ERC-7710 as the zero-click path).
 - `npm test` / `npm run build:extension`.

@@ -23,9 +23,20 @@ Caps: `{ chain, txtx? }`. `build(tx, ctx)` runs the txtx pipeline if granted; `s
 - `eth_accounts`/`eth_requestAccounts` → `[chain.address]`
 - `eth_chainId` → `0x${chainId.toString(16)}`; `net_version` → decimal string
 - `personal_sign` `[data, address]` → sig (address must equal chain.address, else 4001)
-- `eth_signTypedData_v4` `[address, typedJson]` → EIP-712 sig
+- `eth_sign` `[address, data]` → message sig (same signer as personal_sign)
+- `eth_signTypedData` `[address, typed]` / `eth_signTypedData_v3` / `_v4` → EIP-712 sig
+- `eth_signTransaction` `[tx]` → runs the txtx pipeline (if granted) then signs offline
 - `eth_sendTransaction` `[tx]` → runs the txtx pipeline (if granted) then sends
 - anything else → error code 4200 "unsupported method"
+
+## User-activation gate (host-enforced)
+
+Signing and sending methods (the first eight above, plus `wallet_sendCalls` and
+the execution-permission grant/revoke calls) are *gated by the host*, not by
+this module: see SPEC-link.md "User-activation gate". A gated request without
+page-edge activation is refused with 4100 before dispatch. Reads are never gated;
+`wallet_redeemDelegation` (ERC-7710 under a verified on-chain grant) is the one
+ungated signing path and is handled by the host, not this module.
 
 ## EIP-6963 host module — `eip6963Module({provider, info})`
 

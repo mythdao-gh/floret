@@ -1,13 +1,27 @@
 // Page-facing EIP-6963 adapter. The connector is supplied by the host so
 // linked extensions and the website build share the exact same provider shim.
 import { linkClient } from "./index.js";
-export function installEip6963Provider({ connect, name = "floret", uuid = "floret-wallet", rdns = "xyz.floret" }) {
+import { activationWitness } from "./activation.js";
+export function installEip6963Provider({
+  connect,
+  name = "floret",
+  uuid = "floret-wallet",
+  rdns = "xyz.floret",
+  witness = activationWitness,
+}) {
   let clientPromise;
   const client = () => clientPromise ??= Promise.resolve().then(connect);
   const provider = {
     request: async (request) => {
       const transport = await client();
-      return transport.request({ type: "provider", request }).then((response) => {
+      // Stamp the activation witness here, in the page window (PLAN §4.1).
+      // Only the method and params survive from the dApp's request; the
+      // witness is built after the dApp handed over, so it cannot be forged.
+      const envelope = { type: "provider", request: { method: request?.method, params: request?.params } };
+      const w = witness();
+      if (w.activation) envelope.activation = true;
+      envelope.turn = w.turn;
+      return transport.request(envelope).then((response) => {
         if (response && Object.hasOwn(response, "result")) return response.result;
         return response;
       });

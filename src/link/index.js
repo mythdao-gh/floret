@@ -3,6 +3,8 @@
 // request handler over this protocol. Only the transport (runtime messaging
 // or MessageChannel) changes.
 
+import { activationWitness } from "./activation.js";
+
 export const LINK_VERSION = 1;
 
 function nextId() {
@@ -87,7 +89,13 @@ export function providerFromLink(port) {
   const client = linkClient(port);
   return {
     request: async (request) => {
-      const response = await client.request({ type: "provider", request });
+      // Page-edge activation witness (PLAN §4.1): built here after the dApp
+      // handed the request over, so it cannot be forged by the request object.
+      const envelope = { type: "provider", request: { method: request?.method, params: request?.params } };
+      const witness = activationWitness();
+      if (witness.activation) envelope.activation = true;
+      envelope.turn = witness.turn;
+      const response = await client.request(envelope);
       return response.result;
     },
     close: () => client.close(),

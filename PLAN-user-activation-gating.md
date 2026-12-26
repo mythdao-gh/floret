@@ -1,6 +1,18 @@
 # PLAN: user-activation gating for signing and sending
 
-Status: **approved, ready to implement** · 2026-12-26 (decisions in §9)
+Status: **implemented** · 2026-12-26 (decisions in §9)
+
+Implemented as: `src/runtime/user-activation.js` (gate: chain state per
+(origin, page-turn), `UserRejected`, `isUserRejection`, `ACTIVATION_REQUIRED`
+4100), `src/modules/eip1193.js` (`isGatedMethod`, plus `eth_sign`,
+`eth_signTransaction`, `eth_signTypedData`, `_v3`), `src/runtime/wallet-host.js`
+(gate applied to gated `provider` requests; `redeemDelegation` handler gated on
+`delegationForOrigin(origin).verifiedOnChain`), `src/link/activation.js`
+(page-edge witness: `activation` + `turn`), stamped in `extension/src/content.js`,
+`src/link/provider.js`, `src/link/index.js` (`providerFromLink`). Tests:
+`tests/user-activation.test.mjs` (10) and `tests/user-activation-page.test.mjs`
+(5); suite 45/45. Spec updated in `spec/SPEC-link.md` and
+`spec/SPEC-module-ethereum.md`.
 
 ## 1. The idea
 

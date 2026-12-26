@@ -7,6 +7,25 @@ const executionPermissionMethods = new Set([
 ]);
 export const isExecutionPermissionMethod = (method) => executionPermissionMethods.has(method);
 
+// Methods that need user consent (PLAN-user-activation-gating.md §2). Every one
+// of these is gated by the host: the first in a microtask needs transient user
+// activation, each later one needs the previous to have succeeded. Reads are
+// never in this set; neither is an ERC-7710 redemption under a valid, on-chain
+// enforced grant (the carve-out), which is resolved by the host before the gate.
+const gatedMethods = new Set([
+  "eth_sendTransaction",
+  "eth_signTransaction",
+  "eth_sign",
+  "personal_sign",
+  "eth_signTypedData",
+  "eth_signTypedData_v3",
+  "eth_signTypedData_v4",
+  "wallet_sendCalls",
+  "wallet_requestExecutionPermissions",
+  "wallet_revokeExecutionPermission",
+]);
+export const isGatedMethod = (method) => gatedMethods.has(method);
+
 export function eip1193Module({ chain, chainId, txtx, executionPermissions }) {
   const hexChainId = `0x${chainId.toString(16)}`;
   return {
@@ -27,11 +46,31 @@ export function eip1193Module({ chain, chainId, txtx, executionPermissions }) {
           assertAddress(chain, address);
           return chain.signMessage(data);
         }
+        case "eth_signTypedData": {
+          // The legacy (non-_v4) form takes the address first and a JSON string
+          // or object; normalise onto the same typed-data signer.
+          const [address, typed] = params ?? [];
+          assertAddress(chain, address);
+          const t = typeof typed === "string" ? JSON.parse(typed) : typed;
+          return chain.signTypedData(t.domain, t.types, t.message);
+        }
+        case "eth_signTypedData_v3":
         case "eth_signTypedData_v4": {
           const [address, typedJson] = params ?? [];
           assertAddress(chain, address);
           const t = JSON.parse(typedJson);
           return chain.signTypedData(t.domain, t.types, t.message);
+        }
+        case "eth_sign": {
+          // Raw digest signature: [address, messageHex].
+          const [address, data] = params ?? [];
+          assertAddress(chain, address);
+          return chain.signMessage(data);
+        }
+        case "eth_signTransaction": {
+          const [tx] = params ?? [];
+          const built = txtx ? txtx.rewrite(tx) : tx;
+          return chain.signTransaction(built);
         }
         case "eth_sendTransaction": {
           const [tx] = params ?? [];

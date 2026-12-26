@@ -6,13 +6,16 @@ import { Keybox } from "../keybox/index.js";
 import { sealStore, openStore } from "../hostkey/index.js";
 import { ethereumModule } from "../modules/ethereum.js";
 import { transactionsModule } from "../modules/transactions.js";
-import { eip1193Module, isExecutionPermissionMethod } from "../modules/eip1193.js";
+import { eip1193Module, isExecutionPermissionMethod, isGatedMethod } from "../modules/eip1193.js";
+import { createUserActivationGate } from "./user-activation.js";
 import { TxTx } from "../txtx/index.js";
+import { submitDelegated } from "../txtx/delegation.js";
 import { vnode } from "../ui/index.js";
 import { serialize } from "../ui/vdom.js";
 
-export function createWalletHost({ storage = null, executionPermissionsForOrigin } = {}) {
+export function createWalletHost({ storage = null, executionPermissionsForOrigin, delegationForOrigin, requireActivation = true } = {}) {
   const loader = new Loader();
+  const activationGate = createUserActivationGate();
   let wallet = null;
 
   function unlock(store, password) {
@@ -59,15 +62,49 @@ export function createWalletHost({ storage = null, executionPermissionsForOrigin
         return { store };
       },
       ui: () => ({ ui: ui() }),
+      // ERC-7710: the one ungated signing path (PLAN §2). A redemption is
+      // ungated *only* when a host-verified, on-chain-enforced grant backs it:
+      // `delegationForOrigin(origin)` returns `{ verifiedOnChain: true,
+      // transport }` only for a grant the chain can enforce (the delegation
+      // manager reverts past the cap). With no such grant, a redemption is
+      // refused without activation — it is never silently an ordinary send.
+      redeemDelegation: async () => {
+        if (!wallet) throw new Error("locked");
+        const grantRoute = origin ? await delegationForOrigin?.(origin) : null;
+        if (grantRoute?.verifiedOnChain !== true) {
+          throw Object.assign(new Error("redeem requires a verified on-chain grant"), { code: 4100 });
+        }
+        return {
+          result: await submitDelegated(request.grant, request.calls, request.route, grantRoute.transport),
+        };
+      },
       provider: async () => {
         if (!wallet) throw new Error("locked");
         const rpc = request.request;
-        if (isExecutionPermissionMethod(rpc?.method) && executionPermissionsForOrigin && origin) {
-          // Origin comes from the transport, never from the request envelope.
-          const handler = await executionPermissionsForOrigin(origin);
-          if (handler) return { result: await handler(rpc) };
+        // The activation witness is stamped by the page edge (never read from
+        // rpc), so a dApp cannot claim activation it does not have.
+        const witness = request.activation;
+        const turn = request.turn;
+        const dispatch = async () => {
+          if (isExecutionPermissionMethod(rpc?.method) && executionPermissionsForOrigin && origin) {
+            // Origin comes from the transport, never from the request envelope.
+            const handler = await executionPermissionsForOrigin(origin);
+            if (handler) return await handler(rpc);
+          }
+          return await wallet.provider.request(rpc);
+        };
+        if (requireActivation && isGatedMethod(rpc?.method)) {
+          const result = await activationGate.run({
+            originKey: origin ?? "",
+            turn,
+            activation: witness,
+            method: rpc.method,
+            params: rpc.params,
+            execute: dispatch,
+          });
+          return { result };
         }
-        return { result: await wallet.provider.request(rpc) };
+        return { result: await dispatch() };
       },
       status: () => ({ unlocked: !!wallet, address: wallet?.chain.address ?? null }),
     };
