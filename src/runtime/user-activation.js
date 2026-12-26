@@ -128,9 +128,3 @@ function hostTurn() {
   }
   return turn;
 }
-
-/** Reset the host-realm epoch (tests only). */
-export function resetHostTurn() {
-  hostEpoch = 0;
-  hostEpochScheduled = false;
-}

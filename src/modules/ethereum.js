@@ -18,6 +18,8 @@ export function ethereumModule(caps) {
     get address() { return wallet.address; },
     /** personal_sign (EIP-191) a UTF-8 message. */
     signMessage(message) { return wallet.signMessage(message); },
+    /** Raw 32-byte digest signature (eth_sign), no EIP-191 prefix. */
+    signDigest(digest) { return wallet.signingKey.sign(digest).serialized; },
     /** EIP-712 typed data. */
     signTypedData(domain, types, message) { return wallet.signTypedData(domain, types, message); },
     /** Sign (not send) a transaction — offline-capable (the hostkey model). */

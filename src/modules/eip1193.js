@@ -62,10 +62,13 @@ export function eip1193Module({ chain, chainId, txtx, executionPermissions }) {
           return chain.signTypedData(t.domain, t.types, t.message);
         }
         case "eth_sign": {
-          // Raw digest signature: [address, messageHex].
-          const [address, data] = params ?? [];
+          // Raw 32-byte digest signature (no EIP-191 prefix): [address, digest].
+          const [address, digest] = params ?? [];
           assertAddress(chain, address);
-          return chain.signMessage(data);
+          if (typeof digest !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(digest)) {
+            throw Object.assign(new Error("eth_sign requires a 32-byte digest"), { code: -32602 });
+          }
+          return chain.signDigest(digest);
         }
         case "eth_signTransaction": {
           const [tx] = params ?? [];
