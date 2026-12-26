@@ -1,22 +1,23 @@
 # PLAN: user-activation gating for signing and sending
 
-Status: **draft for review** · 2026-12-26
+Status: **approved, ready to implement** · 2026-12-26 (decisions in §9)
 
 ## 1. The idea
 
 The extension stays permissionless — it keeps no allowlist of origins, asks the
 user nothing, and has no per-site prompt to get wrong. Instead it inherits the
 browser's own consent machinery: a signing or sending request is served **only
-while the requesting page has transient user activation**
-(`navigator.userActivation.isActive`), and **at most once per microtask**.
+when the page has transient user activation**
+(`navigator.userActivation.isActive`), and several may follow in one microtask
+**only as a chain** — each one needs the previous one to have succeeded.
 
 The browser already decided what "the user consented just now" means: pointer,
 key, or touch input while the window is focused, expiring in ~5 s (Chrome).
 That is a much better-honed signal than anything a wallet can invent, and it is
 what gates fullscreen, clipboard, popups, and WebAuthn. A dApp that silently
 signs in the background, or that drains a wallet from a `setInterval`, becomes
-impossible without a gesture — and a looted click can authorise **one**
-operation, not a batch.
+impossible without a gesture — and a looted click authorises exactly the run of
+operations the user watched succeed, nothing after the first refusal.
 
 Nothing about the wallet's permissionless character changes: any origin may
 connect, read accounts, and request signatures. The only new requirement is
@@ -34,8 +35,12 @@ that a *human is in the loop at that instant*.
 | `personal_sign` | EIP-191 message signature |
 | `eth_signTypedData`, `…_v3`, `…_v4` | EIP-712 signatures |
 | `wallet_sendCalls` (EIP-5792) | batched sends, when implemented |
-| execution-permission request/revoke | grant or revoke a session |
-| ERC-7710 `redeemDelegations` submit | session-account submission |
+| execution-permission request/revoke (ERC-7715) | grant or revoke a session — this is where consent is consumed |
+
+Everything above opens or extends the §3 chain. **One exception, deliberately
+not gated:** an ERC-7710 redemption under a valid, on-chain-enforced grant
+(§2 carve-out) is never gated and is outside the chain (it neither opens nor
+extends it).
 
 ### Not gated (free, permissionless)
 
@@ -45,50 +50,116 @@ that a *human is in the loop at that instant*.
 and the **trusted wallet-UI channel** (the popup / the site's own UI), which is
 user-driven by construction — typing a password there is not a dApp request.
 
-### The one carve-out: an already-granted, already-capped session
+### The one carve-out: ERC-7710 is the zero-click path
+
+**Decision (confirmed): ERC-7710 is the only route for zero-click work.** An
+origin that must sign with no gesture uses a delegated session, not a bypass
+toggle. There is no "allow always" setting and no per-site background-signing
+permission — this is deliberate, because a user-visible prompt asking to disable
+the safety net is exactly the thing the browser's own consent UI should own.
 
 The point of ERC-7715 execution permissions and ERC-7710 delegations is that
 the user authorised a **policy** (spend cap, target, expiry) once, at grant
-time. Re-prompting for every redemption defeats the mechanism. So a redemption
-under a grant that is still valid is allowed **without** activation, because
-the user's consent was consumed when the grant was created, and the grant
-itself bounds the damage.
+time; re-prompting for every redemption defeats the mechanism. So a redemption
+under a grant that is still valid is allowed **without** activation: consent was
+consumed when the grant was created, and the grant bounds the damage.
 
 This only holds if the grant is enforced on chain (the delegation manager reverts
-past the cap), not merely by the wallet's own bookkeeping. The plan therefore
-requires: activation-gated `grant`, ungated `redeem` **only** for grants whose
-enforcement is on chain, and a documented check that a grant reached the chain.
+past the cap), not merely by the wallet's own bookkeeping. Requirements:
 
-## 3. Why "once per microtask"
+- `grant` (ERC-7715 request/revoke) is **activation-gated** — it is the moment
+  consent is consumed.
+- `redeem` (ERC-7710) is ungated **only** when the grant is on-chain-enforced,
+  and the host records the submission route that proved it. A grant the host
+  cannot confirm reached the chain is refused without activation.
+- Nothing else is ungated. In particular there is no capability that turns
+  `eth_sendTransaction` into a zero-click method.
+
+## 3. The signature chain: one activation, a linked run of signatures
 
 `isActive` stays true for the whole transient-activation window — seconds, not
 milliseconds. A malicious dApp handed one click could loop
 `for (;;) await provider.request({method:'eth_sendTransaction', …})` and drain
-the wallet for the entire window.
+the wallet for the entire window. So activation alone is not enough.
 
-The invariant: **one activation-gated operation per microtask turn.** A request
-that arrives in the same microtask as an already-served request is refused
-(`code 4100`), even though `isActive` is still true. Legitimate dApps call once
-per gesture; a loop yields to the event loop, and the next turn finds the
-"consumed" flag still set for the *same* activation epoch.
+**Decision (confirmed): a run of signatures is allowed inside one microtask,
+but only as a chain.** The rules:
 
-Two candidate implementations:
+1. The **first** signature in a microtask requires a live activation
+   (`isActive === true`).
+2. The **n**th signature requires that signature **n-1 succeeded** in the same
+   microtask. No success, no continuation.
+3. A **user rejection** (any `4100`/`4001`-class refusal from the wallet, a
+   cancelled prompt, a failed simulation) **breaks the chain**: the operation
+   that was refused fails, and so does every subsequent one in that microtask.
+4. A **failure that is not the user's** — an RPC error, a dropped connection, a
+   reverted transaction — is *not* a rejection. It does not block, but it does
+   not extend either: only an **identical retry** (same method, same params) is
+   allowed in that microtask, because it is the same bytes the user already
+   approved. Any *different* operation needs a fresh successful predecessor, so
+   an RPC error cannot be used to pivot to another call.
+5. The chain ends at the microtask boundary. The next turn needs a fresh
+   signature **and** still needs live activation for its first member.
 
-1. **Microtask epoch** (preferred): at check time, record `epoch = currentMicrotaskId`
-   — a counter bumped in a `queueMicrotask` scheduled when the request is served.
-   Refuse if a request was already served in this epoch.
-   Cheap, no timers, and exactly matches "one per turn".
-2. **Activation epoch by timestamp**: record `performance.now()` of the served
-   request and refuse a second within the same task, detected by
-   `await Promise.resolve()` boundaries. Less precise — a `setTimeout(0)` loop
-   would pass.
+This is what makes **bridging** work: an approval and the bridge deposit in one
+`click → sign → sign` sequence carry through, because each step saw the previous
+step succeed. It is what a drain loop cannot survive: the first call that the
+user refuses stops the loop, and the loop cannot start at all without a gesture.
 
-Go with (1); document (2) as the fallback for hosts without `queueMicrotask`
-(none in practice).
+### Why not "one per microtask", and why not "activation only"
 
-Note this makes the **transient activation itself single-use per turn** rather
-than per window. The result is closer to "one gesture = one signature" than the
-browser's own rules, deliberately.
+- Activation-only lets a dApp spend the whole 5 s window: unbounded.
+- Strict one-per-turn breaks legitimate multi-step flows (bridge, approve+swap,
+  UserOp bundling by hand) that the user does want in one gesture.
+- The chain gives exactly the missing bound: **n signatures cost n-1 successful
+  signatures plus the one gesture**, so a dApp can only extend by doing work the
+  user already approved, and any refusal is a hard stop.
+
+The sequence therefore tracks, per microtask, a small state machine —
+`idle → unlocked-by-gesture → chained(n)` — where only `success` advances it, a
+user refusal moves it to `blocked` for the rest of the turn, and a non-user
+error freezes it in place (identical retries only).
+
+### Implementation
+
+Per microtask epoch, keep `{ activationSatisfied, lastOutcome, lastKey, blocked }`:
+
+```
+state = { epoch, activationSatisfied, lastOutcome, lastKey, blocked }
+key   = hash(method, params)          # identifies "the same operation"
+
+onGatedRequest(method, params):
+  epoch = currentMicrotaskId          # counter bumped in queueMicrotask
+  if epoch != state.epoch: state = { epoch, activationSatisfied:false,
+                                     lastOutcome:null, lastKey:null, blocked:false }
+  if state.blocked: refuse(4100, "previous signature was rejected")
+
+  if !state.activationSatisfied:
+      if !witness.isActive: refuse(4100, "user activation required")
+      state.activationSatisfied = true
+  else if !(state.lastOutcome == "success"
+            || (state.lastOutcome == "error" && key == state.lastKey)):
+      refuse(4100, "no successful previous signature")
+
+  try { result = await wallet.provider.request({method, params}) }
+  catch (e) {
+      state.lastOutcome = isUserRejection(e) ? "rejected" : "error"
+      state.blocked     = state.lastOutcome == "rejected"
+      state.lastKey     = key
+      throw e
+  }
+  state.lastOutcome = "success"; state.lastKey = key
+  return result
+```
+
+`epoch` is a counter bumped by a `queueMicrotask` scheduled when a gated request
+is served, so "same microtask" needs no timers and no clock. The witness is the
+page-edge boolean (§4.1); it is only consulted to open the chain, never to
+extend it — extension is earned by success, not by staying active.
+
+A `blocked` state refuses fast with the same `4100` code, so a looping dApp burns
+nothing after its first refusal — and `blocked` outranks a live activation: a
+still-active window cannot revive a chain the user ended.
 
 ## 4. Where the check lives
 
@@ -141,9 +212,24 @@ transport; it cannot see activation and must not claim it. Two rules:
 `createWalletHost`'s `provider` handler gains one check before dispatch:
 
 ```js
-if (isGatedMethod(rpc.method) && !activation) throw Object.assign(new Error("user activation required"), { code: 4100 });
-if (isGatedMethod(rpc.method)) consumeMicrotaskEpoch();   // throw 4100 on the second in one turn
+// activationSatisfied opens the chain for this microtask; success extends it;
+// a user refusal blocks the rest of the turn.
+if (isGatedMethod(rpc.method)) {
+  const state = chainStateForCurrentMicrotask();
+  if (!state.activationSatisfied) {
+    if (!activation) throw refused(4100, "user activation required");
+    state.activationSatisfied = true;
+  } else if (state.lastOutcome !== "success") {
+    throw refused(4100, "previous signature did not succeed");
+  }
+  // dispatch, then record: success | blocked (user rejection) | unconfirmed (rpc error)
+  result = await wallet.provider.request(rpc);
+  state.lastOutcome = isUserRejection(result) ? "blocked" : "success";
+}
 ```
+
+Note the chain is advanced **only by success**: an activation that is still live
+cannot extend it, and a refusal ends it.
 
 `eip1193.js` keeps its dispatch table unchanged but exports
 `isGatedMethod(method)` (the table above), and `wallet-host.js` applies it. This
@@ -185,36 +271,57 @@ UI is not the user.
   worker).
 - Multiple *separate* gestures — a dApp that shows "click to continue" and
   signs one thing per click. That is the intended, unavoidable cost.
-- Session keys with on-chain caps — deliberately ungated (§2), bounded on chain.
+- A dApp that gets **one** real gesture and then only makes operations the user
+  individually approves: the chain allows a run of approvals, and that is the
+  intent (bridging). What it cannot do is get a run past one refusal, or start
+  without the gesture.
+- Session keys with on-chain caps — deliberately ungated (§2), bounded on chain;
+  ERC-7710 is the confirmed zero-click path.
 
 ## 7. Milestones
 
 - **UA-1 — gate table + host enforcement.** `isGatedMethod` in `eip1193.js`;
-  enforce in `wallet-host.js`; microtask-epoch consumption; unit tests for
-  allowed/denied per method.
+  enforce in `wallet-host.js`; the microtask **signature chain** (activation
+  opens, success extends, user refusal blocks); unit tests for allowed/denied
+  per method and for the chain transitions.
 - **UA-2 — page-edge witness.** `content.js` and `floret-client.js` stamp
   `activation` from `navigator.userActivation?.isActive === true`; a dApp
   cannot inject it; missing field = refusal. Tests with a fake `navigator`.
 - **UA-3 — linked mode.** Confirm the brokered `MessageChannel` path carries the
   page-set witness; the broker stays byte-only; spec update to `SPEC-link.md`
   (the envelope gains an optional `activation` boolean on `provider`).
-- **UA-4 — session carve-out.** Gate `grant`, leave `redeem` ungated only when
-  the grant is on-chain-enforced; add the enforcement check and a test that an
-  unenforced grant is refused without activation.
+- **UA-4 — ERC-7710 zero-click path.** Gate `grant`; leave `redeem` ungated only
+  when the grant is on-chain-enforced; add the enforcement check and a test
+  that an unenforced grant is refused without activation. Ungated redemptions
+  are outside the chain entirely (they neither open nor extend it). Record in
+  the docs that ERC-7710 is the *only* zero-click route (no "allow always").
 - **UA-5 — UX + docs.** A `4100` refusal that the frontend can render as "click
   the page to confirm"; docs in `README.md`, `spec/SPEC-link.md`, and a note in
   the website's `download.html`/connector copy that signing needs a recent
   click.
-- **UA-6 — review the honest failure list.** Re-read §5's iframe case against
-  the real floret dApps; if an important integration breaks, record it here
-  rather than adding a bypass.
+- **UA-6 — confirm the two epochs align.** The chain lives in the host realm
+  (the SW); the witness is read in the page realm. A chain that spans an `await`
+  across the message hop must be tested live in Chrome and Firefox. If the two
+  epochs diverge, key the chain off a **per-turn nonce the page edge supplies**
+  instead of a host-side counter (additive envelope field, no wire break).
+- **UA-7 — review the honest failure list.** Re-read §5's iframe case and §6
+  against the real floret dApps; if an important integration breaks, record it
+  here rather than adding a bypass.
 
 ## 8. Test plan
 
 - Unit: `isGatedMethod` table (every method in §2, plus a few reads).
-- Unit: host refuses a gated request with no witness; allows with `true`;
-  refuses the **second** gated request in one microtask even when `true`.
-- Unit: `activation: false` and `activation: undefined` both refuse.
+- Unit: host refuses a gated request with no witness; allows with `true`.
+- Unit: the **chain** — after a successful gated call, a second call in the same
+  microtask is allowed even with `activation: false` (the chain, not the
+  witness, extends it); a **user rejection** blocks the rest of the microtask
+  (and a still-live activation cannot revive it); a non-user RPC error allows
+  only an **identical retry** (same method+params) and refuses a *different*
+  operation; a new microtask resets and again requires activation.
+- Unit: chain length — three successes in one turn all pass (bridging shape:
+  approve → deposit → verify), and a refusal at step 2 refuses step 3.
+- Unit: `activation: false` and `activation: undefined` both refuse the **first**
+  call (so a stale or missing witness cannot open a chain).
 - Unit: a dApp-supplied `activation: true` on the *request* object is ignored
   (only the envelope field counts).
 - Integration (jsdom): a fake `navigator.userActivation` toggled around a
@@ -223,21 +330,36 @@ UI is not the user.
   enforces.
 - Regression: the existing 30 floret tests (link, ethereum, delegation) still
   pass; the wallet-UI channel is unaffected.
-- Manual: Chrome + Firefox, click-to-sign works, background loop is refused
-  after one signature.
+- Manual: Chrome + Firefox — click-to-sign works; a `for(;;)` send loop is
+  refused after one signature; a click → approve → bridge sequence completes;
+  the same sequence with the second prompt declined stops at the decline.
 
-## 9. Open questions for the user
+## 9. Decisions (settled 2026-12-26)
 
-1. **Carve-out boundary** (§2): is an on-chain-capped ERC-7715/7710 session
-   allowed to redeem with no activation at all, or should it require activation
-   but allow *unlimited* redemptions within the window (one click = the window)?
-2. **Zero-click flows.** Any dApp that must sign with no gesture (a
-   server-driven automation, a bot) has no path through this gate. Confirm those
-   are meant to use a capped session (the carve-out) rather than an "allow
-   always" toggle.
-3. **The "next transaction directly after the current one"** phrasing in the
-   brief: I read it as *the same activation window may cover a chained
-   operation* (e.g. an approval + a swap in one gesture). The microtask rule
-   above refuses that unless the dApp batches it — EIP-5792 `wallet_sendCalls`
-   is the batch path. Confirm batches count as **one** operation (preferred) or
-   one per call.
+1. **ERC-7710 is the zero-click path.** Confirmed for both open questions 1 and
+   2: a valid, on-chain-enforced ERC-7715/7710 session redeems **with no
+   activation at all**, and there is no "allow always" toggle — an origin that
+   must sign unattended uses a delegated session, nothing else. See §2.
+2. **Multiple signatures per activation, chained by success.** A dApp may sign
+   several times in one microtask (bridging, approve+swap) only if each
+   signature has a previous **successful** signature in the same microtask; a
+   user rejection denies the rest of the chain, and the chain cannot open
+   without a live activation. See §3. This supersedes "one per microtask".
+3. **Batching.** A `wallet_sendCalls` batch counts as **one** operation for the
+   chain (it is one user decision, one round-trip); whether its member calls
+   were individually approved is the batch's own concern. EIP-5792 stays the
+   preferred way to do several things at once, but is no longer the only way —
+   a step-by-step chain is legal by rule 2.
+
+## 10. Open follow-ups (deferred, not blocking)
+
+- What counts as a "user rejection" in the host's error taxonomy, method by
+  method (EIP-1193 `4001`, our `4100`, an aborted prompt) — must be pinned
+  before UA-1 so `blocked` vs `unconfirmed` is deterministic. Proposal: a
+  dedicated error class `UserRejected` set by the host at the point of refusal,
+  not inferred from a code.
+- Whether a chain may span an `await` boundary inside the extension's own
+  message handling (the SW is a different realm than the page; the microtask
+  epoch belongs to the host realm). The page edge returns its promise in one
+  turn; the host re-derives its own epoch. Confirm the two epochs align in a
+  live test.
